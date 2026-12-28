@@ -1124,6 +1124,8 @@ Rules:
 - Implicitly uses force-deploy behavior, so ordinary untested PRs are included rather than blocking.
 - Requires a second server-validated confirmation before calling the deploy provider. Confirmations
   are single-use, expire after 10 minutes, and can only be used by the requesting user on Slack or Teams.
+- The confirmation lists each planned PR with its author, using the mapped Slack account when
+  available and falling back to the GitHub username.
 - Blocks when the explicit/fallback environment gate is closed, an untested PR is explicitly marked
   `must-test`, or another deployment run is active.
 - Access restricted to workspace admins and whitelisted users.
