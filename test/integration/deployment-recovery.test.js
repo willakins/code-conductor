@@ -105,3 +105,34 @@ test("resumed staging failure releases the run and reports once without recordin
   assert.equal(messages[0].channel, "C2");
   assert.match(JSON.stringify(messages[0].attachments), /build failed/);
 });
+
+test("the next scan retries production finalization after a database error", async () => {
+  const run = {
+    id: "5", environment: "prod", requested_by: "U1", provider: "digitalocean",
+    external_deploy_id: "dep-3", completion_context: {
+      appId: "prod", slackChannelId: "C3", plannedPullRequests: [],
+      deploymentCutoffAt: new Date(0).toISOString(),
+    },
+  };
+  let attempts = 0;
+  const deployments = [];
+  const options = {
+    communicationProvider: "slack",
+    monitoredDeploymentRuns: new Set(),
+    pool: { query: async () => ({ rows: [run] }) },
+    waitForProdDeployCompletionFn: async () => ({ phase: "ACTIVE" }),
+    completeDeploymentRunFn: async () => {
+      attempts++;
+      if (attempts === 1) throw new Error("connection lost");
+      return run;
+    },
+    insertDeploymentFn: async (_, deployment) => deployments.push(deployment),
+    markPullRequestsDeployedFn: async () => ({ deployedPullRequestCount: 0, deployedPullRequests: [] }),
+    insertAuditEventFn: async () => {},
+  };
+  const client = { chat: { postMessage: async () => {} } };
+  await resumeDeployments(options, client);
+  assert.equal(deployments.length, 0);
+  await resumeDeployments(options, client);
+  assert.equal(deployments.length, 1);
+});

@@ -70,10 +70,8 @@ function registerCalypsoCommand(app, options = {}) {
         presentation: executionResult.presentation,
       }));
 
-      const runId = executionResult.deploymentRunId;
-      if (runId && options.monitoredDeploymentRuns?.has(runId)) return;
-      if (runId) options.monitoredDeploymentRuns?.add(runId);
       await sendDeploymentCompletionFollowUpIfNeeded({
+        monitoredDeploymentRuns: options.monitoredDeploymentRuns,
         calypsoCommandService,
         userId,
         executionResult,
@@ -170,6 +168,7 @@ async function sendDeploymentCompletionResponse({
 }
 
 async function sendDeploymentCompletionFollowUpIfNeeded({
+  monitoredDeploymentRuns,
   calypsoCommandService,
   communicationClient,
   communicationProvider,
@@ -190,12 +189,18 @@ async function sendDeploymentCompletionFollowUpIfNeeded({
     return;
   }
 
+  const runId = executionResult.deploymentRunId;
+  if (runId && monitoredDeploymentRuns?.has(runId)) return;
+  if (runId) monitoredDeploymentRuns?.add(runId);
   const completionWork = waitForDeploymentCompletionAndFinalize({
     calypsoCommandService,
     communicationClient,
     executionResult,
     externalDeploymentId,
     userId,
+  }).finally(() => {
+    // Background finalization can outlive this handler when notifications are off.
+    if (runId) monitoredDeploymentRuns?.delete(runId);
   });
 
   if (!shouldNotifyCompletion) {

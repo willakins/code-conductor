@@ -16,14 +16,8 @@ function startDeploymentRecovery(options, client) {
 
 async function resumeDeployments(options, client) {
   const runs = await listRecoverableDeploymentRuns(options.pool);
-  const monitored = options.monitoredDeploymentRuns;
-  for (const id of monitored) {
-    if (!runs.some((run) => run.id === id)) monitored.delete(id);
-  }
 
   await Promise.all(runs.map(async (run) => {
-    if (monitored.has(run.id)) return;
-    monitored.add(run.id);
     const { appId, slackChannelId, deploymentCutoffAt, plannedPullRequests } = run.completion_context;
     const production = run.environment === "prod";
     const userId = run.requested_by;
@@ -35,6 +29,7 @@ async function resumeDeployments(options, client) {
     };
     try {
       await sendDeploymentCompletionFollowUpIfNeeded({
+        monitoredDeploymentRuns: options.monitoredDeploymentRuns,
         calypsoCommandService: createCalypsoCommandService(options),
         communicationClient: client,
         communicationProvider,
