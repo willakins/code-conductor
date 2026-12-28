@@ -1181,6 +1181,19 @@ Rules:
 - Does not mark PRs as deployed.
 - Sends a deployment-completion follow-up when provider returns an external deployment id.
 
+## Deployment recovery
+
+Code Conductor checks PostgreSQL at startup and every minute for triggered staging and production
+runs. This includes deployments accepted by a retiring instance during a rolling update. Recovery
+polls the saved provider deployment ID and target without triggering another deployment. It uses
+current credentials and the original Slack channel, production cutoff, and planned PR identifiers.
+
+Only the instance that changes an active run to a terminal state announces the result. Production
+records that transition, deployment history, and PR updates in one transaction. Slack delivery
+happens after commit. A crash between commit and delivery can still leave a missing announcement.
+Runs created before recovery context was stored are skipped because their original plan and
+destination cannot be reconstructed reliably.
+
 ## Review Recap
 
 - Runs as a background scheduler in the app runtime.

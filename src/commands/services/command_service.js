@@ -141,9 +141,10 @@ function createCalypsoCommandService(serviceOptions = {}) {
         runId,
         completion,
       );
+      if (!completedRun) return null;
       await runtimeContext.insertAuditEventFn(runtimeContext.pool, {
         actorUserId: runtimeContext.userId,
-        environment: completedRun?.environment,
+        environment: completedRun.environment,
         eventType: completion.status === "succeeded" ? "deployment_succeeded" : "deployment_failed",
         metadata: {
           durationSeconds: calculateDurationSeconds(
@@ -656,6 +657,16 @@ async function finalizeProductionDeployment(runtimeContext, deploymentFinalizati
     : [];
 
   return withDatabaseTransaction(runtimeContext.pool, async (transactionClient) => {
+    // Only the instance that transitions the run may record and announce it.
+    let deploymentRun = null;
+    if (deploymentFinalization.deploymentRunId) {
+      deploymentRun = await runtimeContext.completeDeploymentRunFn(
+        transactionClient,
+        deploymentFinalization.deploymentRunId,
+        { status: "succeeded" },
+      );
+      if (!deploymentRun) return null;
+    }
     const deploymentRecord = await runtimeContext.insertDeploymentFn(transactionClient, {
       environment: "prod",
       provider,
@@ -670,13 +681,7 @@ async function finalizeProductionDeployment(runtimeContext, deploymentFinalizati
     );
     const normalizedDeployedPullRequestMarkingResult =
       normalizeDeployedPullRequestMarkingResult(deployedPullRequestMarkingResult);
-    let deploymentRun = null;
-    if (deploymentFinalization.deploymentRunId) {
-      deploymentRun = await runtimeContext.completeDeploymentRunFn(
-        transactionClient,
-        deploymentFinalization.deploymentRunId,
-        { status: "succeeded" },
-      );
+    if (deploymentRun) {
       await runtimeContext.insertAuditEventFn(transactionClient, {
         actorUserId: runtimeContext.userId,
         environment: "prod",

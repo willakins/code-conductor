@@ -682,7 +682,19 @@ async function getActiveDeploymentRun(pool, environment) {
   return result.rows[0] || null;
 }
 
+async function listRecoverableDeploymentRuns(pool) {
+  const result = await pool.query(`
+    SELECT id, environment, provider, requested_by, external_deploy_id, completion_context
+    FROM deployment_runs
+    WHERE status = 'triggered'
+      AND external_deploy_id IS NOT NULL
+      AND completion_context IS NOT NULL
+  `);
+  return result.rows;
+}
+
 async function markDeploymentRunTriggered(pool, runId, {
+  completionContext,
   externalDeploymentId,
   provider,
 }) {
@@ -692,11 +704,12 @@ async function markDeploymentRunTriggered(pool, runId, {
       SET status = 'triggered',
           provider = COALESCE($2, provider),
           external_deploy_id = $3,
+          completion_context = $4,
           updated_at = NOW()
-      WHERE id = $1
+      WHERE id = $1 AND status IN ('reserved', 'triggered')
       RETURNING *
     `,
-    [runId, provider || null, externalDeploymentId || null],
+    [runId, provider || null, externalDeploymentId || null, completionContext || null],
   );
   return result.rows[0] || null;
 }
@@ -717,7 +730,7 @@ async function completeDeploymentRun(pool, runId, {
           failure_message = $3,
           completed_at = NOW(),
           updated_at = NOW()
-      WHERE id = $1
+      WHERE id = $1 AND status IN ('reserved', 'triggered')
       RETURNING *
     `,
     [runId, normalizedStatus, failureMessage],
@@ -3687,6 +3700,7 @@ module.exports = {
   insertSupportEmailThread,
   listGithubSlackUserMappings,
   listDeployablePullRequestsForDeployment,
+  listRecoverableDeploymentRuns,
   listOpenErrorTrackingIssues,
   listOpenPullRequestsForReviewRecapSince,
   listPendingSupportEmailThreads,

@@ -226,11 +226,20 @@ class DeployCommand extends BaseCalypsoCommand {
       deployProvider =
         deployResult.deployProvider || deployConfiguration.deployProvider || "digitalocean";
       externalDeploymentId = deployResult.externalDeployId || null;
-      const deploymentTriggeredBy = await this.resolveDeploymentTriggeredBy(runtime);
       if (runtime.enableGateControl) await runtime.markDeploymentRunTriggeredFn(runtime.pool, deploymentRun.id, {
         externalDeploymentId,
         provider: deployProvider,
+        completionContext: externalDeploymentId ? {
+          appId: deployConfiguration.deployProductionAppId,
+          slackChannelId: runtime.enableDeploymentCompletionNotifications &&
+            isSlackCommunicationProvider(runtime.communicationProvider) ? runtime.currentChannelId : null,
+          deploymentCutoffAt: productionDeploymentPlan?.deploymentCutoffAt,
+          plannedPullRequests: productionDeploymentPlan?.plannedPullRequests.map(
+            ({ repo, pr_number }) => ({ repo, pr_number }),
+          ),
+        } : null,
       });
+      const deploymentTriggeredBy = await this.resolveDeploymentTriggeredBy(runtime);
       if (runtime.enableGateControl) await runtime.insertAuditEventFn(runtime.pool, {
         actorUserId: runtime.userId,
         environment: deployEnvironment,

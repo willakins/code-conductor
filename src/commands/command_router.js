@@ -71,6 +71,7 @@ function registerCalypsoCommand(app, options = {}) {
       }));
 
       await sendDeploymentCompletionFollowUpIfNeeded({
+        monitoredDeploymentRuns: options.monitoredDeploymentRuns,
         calypsoCommandService,
         userId,
         executionResult,
@@ -167,6 +168,7 @@ async function sendDeploymentCompletionResponse({
 }
 
 async function sendDeploymentCompletionFollowUpIfNeeded({
+  monitoredDeploymentRuns,
   calypsoCommandService,
   communicationClient,
   communicationProvider,
@@ -187,12 +189,18 @@ async function sendDeploymentCompletionFollowUpIfNeeded({
     return;
   }
 
+  const runId = executionResult.deploymentRunId;
+  if (runId && monitoredDeploymentRuns?.has(runId)) return;
+  if (runId) monitoredDeploymentRuns?.add(runId);
   const completionWork = waitForDeploymentCompletionAndFinalize({
     calypsoCommandService,
     communicationClient,
     executionResult,
     externalDeploymentId,
     userId,
+  }).finally(() => {
+    // Background finalization can outlive this handler when notifications are off.
+    if (runId) monitoredDeploymentRuns?.delete(runId);
   });
 
   if (!shouldNotifyCompletion) {
@@ -205,7 +213,9 @@ async function sendDeploymentCompletionFollowUpIfNeeded({
 
   let response;
   try {
-    const { completionState, deploymentRun, finalizationResult } = await completionWork;
+    const result = await completionWork;
+    if (!result) return; // Another instance already completed this run.
+    const { completionState, deploymentRun, finalizationResult } = result;
     const deployEnvironment =
       executionResult.deployConfigOverrides?.deployTargetEnvironment || "prod";
     const environmentStatus = deployEnvironment === "prod"
@@ -507,7 +517,8 @@ async function waitForDeploymentCompletionAndFinalize({
         executionResult.productionDeploymentFinalization,
         commandContext,
       );
-      deploymentRun = finalizationResult?.deploymentRun || null;
+      if (!finalizationResult) return null;
+      deploymentRun = finalizationResult.deploymentRun || null;
     }
     if (
       executionResult.deploymentRunId
@@ -520,6 +531,7 @@ async function waitForDeploymentCompletionAndFinalize({
       );
     }
 
+    if (executionResult.deploymentRunId && !deploymentRun) return null;
     return {
       completionState,
       deploymentRun,
@@ -530,11 +542,12 @@ async function waitForDeploymentCompletionAndFinalize({
       executionResult.deploymentRunId
       && error?.code !== "DEPLOY_STATE_ROLLED_BACK"
     ) {
-      await calypsoCommandService.completeDeploymentRun(
+      const failedRun = await calypsoCommandService.completeDeploymentRun(
         executionResult.deploymentRunId,
         { failureMessage: error.message, status: "failed" },
         commandContext,
       );
+      if (!failedRun) return null;
     }
     throw error;
   }
@@ -621,4 +634,6 @@ function resolveBotName(botName) {
 module.exports = {
   handleCalypsoCommand,
   registerCalypsoCommand,
+  sendDeploymentCompletionFollowUpIfNeeded,
+  sendDeploymentCompletionResponse,
 };
