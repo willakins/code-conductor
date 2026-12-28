@@ -1,4 +1,5 @@
 const express = require("express");
+const { startDeploymentRecovery } = require("./background_jobs/deployment_recovery");
 
 const { DEFAULT_BOT_NAME, loadConfig, resolveCodeHostApiBaseUrl } = require("./config");
 const {
@@ -37,12 +38,13 @@ async function start() {
   const runtime = await loadRuntime();
 
   wireHealthcheckRoute(runtime);
-  wireCommunicationCommands(runtime);
+  const commandOptions = wireCommunicationCommands(runtime);
   wireCommunicationRoutes(runtime);
   wireCodeHostWebhook(runtime);
   wireEmailWebhook(runtime);
 
   await startServices(runtime);
+  startDeploymentRecovery(commandOptions, runtime.communicationPlatform.getCommandClient());
   startBackgroundSchedulers(runtime);
 
   console.log(`${runtime.config.botName} is running with database migrations applied.`);
@@ -106,7 +108,8 @@ async function initializeDatabase(pool) {
 function wireCommunicationCommands(runtime) {
   const dynamicDeployFunctions = buildDynamicDeployFunctions(runtime);
 
-  runtime.communicationPlatform.registerCalypsoCommand({
+  const options = {
+    monitoredDeploymentRuns: new Set(),
     botName: runtime.config.botName,
     enableDeploymentCompletionNotifications: true,
     enableGateControl: true,
@@ -130,7 +133,9 @@ function wireCommunicationCommands(runtime) {
       runtime.communicationPlatform.resolveUserDisplayName(userId),
     runOpenPullRequestSyncNowFn: buildRunOpenPullRequestSyncNow(runtime),
     runDoctorDiagnosticsFn: createDoctorDiagnosticsFn(runtime),
-  });
+  };
+  runtime.communicationPlatform.registerCalypsoCommand(options);
+  return options;
 }
 
 function wireHealthcheckRoute(runtime) {
