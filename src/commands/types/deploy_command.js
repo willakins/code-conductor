@@ -143,6 +143,13 @@ class DeployCommand extends BaseCalypsoCommand {
       if (plannedMustTestBlock) {
         return plannedMustTestBlock;
       }
+      const { plannedPullRequests } = productionDeploymentPlan;
+      const slackUsernameByGithubUsername = plannedPullRequests.length > 0
+        ? await resolveSlackUsernameMappingsForPullRequests({
+            runtime,
+            pullRequests: plannedPullRequests,
+          })
+        : new Map();
       const confirmation = await runtime.createDeploymentConfirmationFn(runtime.pool, {
         environment: deployEnvironment,
         requestedBy: runtime.userId,
@@ -154,7 +161,8 @@ class DeployCommand extends BaseCalypsoCommand {
           presentation: buildDeploymentConfirmationPresentation({
             confirmation,
             deployEnvironment,
-            plannedPullRequests: productionDeploymentPlan.plannedPullRequests,
+            plannedPullRequests,
+            slackUsernameByGithubUsername,
           }),
         },
       );
@@ -790,6 +798,7 @@ function buildDeploymentConfirmationPresentation({
   confirmation,
   deployEnvironment,
   plannedPullRequests,
+  slackUsernameByGithubUsername,
 }) {
   const environmentLabel = formatEnvironmentLabel(deployEnvironment);
   const pullRequests = Array.isArray(plannedPullRequests) ? plannedPullRequests : [];
@@ -807,6 +816,11 @@ function buildDeploymentConfirmationPresentation({
           items: pullRequests.map((pullRequest) => ({
             title: `${pullRequest.repo}#${pullRequest.pr_number} — ${pullRequest.title || "(untitled)"}`,
             url: pullRequest.url || "",
+            description: `by ${formatDeployedPullRequestAuthor({
+              pullRequest,
+              slackUsernameByGithubUsername,
+            })}`,
+            inlineDescription: true,
           })),
         }]
       : [],

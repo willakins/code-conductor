@@ -235,8 +235,17 @@ test("active deployment blocks a second deploy before provider trigger", async (
   assert.equal(triggered, false);
 });
 
-test("production deploy bypasses ordinary untested PRs", async () => {
+test("production deploy previews PR authors and includes ordinary untested PRs", async () => {
   let deploymentPlanOptions;
+  const untested = {
+    author_login: "octocat",
+    force_deploy_blocked: false,
+    pr_number: 3958,
+    repo: "croft-eng/croft",
+    status: "untested",
+    title: "Improve filing",
+    url: "https://github.com/croft-eng/croft/pull/3958",
+  };
   const handler = buildRegisteredHandler({
     createDeploymentConfirmationFn: async () => ({
       expires_at: "2026-07-28T18:10:00.000Z",
@@ -247,12 +256,7 @@ test("production deploy bypasses ordinary untested PRs", async () => {
     getActiveDeploymentRunFn: async () => null,
     getDeploymentGateStateFn: async () => ({ status: "open" }),
     getLastProdDeployAtFn: async () => new Date(0),
-    listBlockingPullRequestsFn: async () => [{
-      force_deploy_blocked: false,
-      pr_number: 3958,
-      repo: "croft-eng/croft",
-      status: "untested",
-    }],
+    listBlockingPullRequestsFn: async () => [untested],
     listDeployablePullRequestsForDeploymentFn: async (
       _pool,
       _lastDeployAt,
@@ -260,8 +264,16 @@ test("production deploy bypasses ordinary untested PRs", async () => {
       options,
     ) => {
       deploymentPlanOptions = options;
-      return [];
+      return [untested, {
+        author_login: "hubot",
+        pr_number: 3959,
+        repo: "croft-eng/croft",
+        status: "tested",
+        title: "Fix exports",
+        url: "https://github.com/croft-eng/croft/pull/3959",
+      }];
     },
+    listGithubSlackUserMappingsFn: async () => new Map([["octocat", "U123ABC"]]),
     pool: {},
     resolveDeployAccessFn: async () => ({ canDeploy: true }),
   });
@@ -269,6 +281,13 @@ test("production deploy bypasses ordinary untested PRs", async () => {
   const payload = await runCommand(handler, "deploy prod");
 
   assert.match(readResponseText(payload), /ready for confirmation/);
+  const plannedChanges = readSlackBlocks(payload).find((block) =>
+    block.text?.text.includes("Planned changes")
+  );
+  assert.ok(plannedChanges.text.text.includes(
+    `<${untested.url}|croft-eng/croft#3958 — Improve filing> by <@U123ABC>`,
+  ));
+  assert.match(plannedChanges.text.text, /Fix exports> by hubot/);
   assert.match(JSON.stringify(readSlackBlocks(payload)), /deploy prod confirm confirm-token/);
   assert.doesNotMatch(readResponseText(payload), /Deploy blocked due to untested PRs/);
   assert.deepEqual(deploymentPlanOptions, { includeUntested: true });
