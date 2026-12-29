@@ -1191,8 +1191,16 @@ current credentials and the original Slack channel, production cutoff, and plann
 Only the instance that changes an active run to a terminal state announces the result. Production
 records that transition, deployment history, and PR updates in one transaction. Slack delivery
 happens after commit. A crash between commit and delivery can still leave a missing announcement.
-Runs created before recovery context was stored are skipped because their original plan and
-destination cannot be reconstructed reliably.
+
+The recovery scan also checks runs without a saved plan after two hours. For a legacy run with
+a provider ID, it waits for that deployment to finish on the configured target. If the status
+check fails or times out, the gate stays closed and the scan retries. Reservations without a
+provider ID expire after two hours unless this instance is still monitoring them. Check the
+provider for an active deployment before retrying an expired reservation.
+
+The scan releases these runs as `untracked` and records the provider phase or unknown outcome
+in `/conductor history`. It leaves production history and PR statuses unchanged because the
+original plan is unavailable. The next confirmation can include PRs that already shipped.
 
 ## Review Recap
 
