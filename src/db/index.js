@@ -636,17 +636,6 @@ async function reserveDeploymentRun(pool, {
   try {
     const result = await pool.query(
       `
-        WITH expired_runs AS (
-          UPDATE deployment_runs
-          SET status = 'failed',
-              failure_message = 'Deployment reservation expired before completion.',
-              completed_at = NOW(),
-              updated_at = NOW()
-          WHERE environment = $1
-            AND status IN ('reserved', 'triggered')
-            AND updated_at < NOW() - INTERVAL '2 hours'
-          RETURNING id
-        )
         INSERT INTO deployment_runs (
           environment, provider, status, requested_by
         )
@@ -686,11 +675,35 @@ async function listRecoverableDeploymentRuns(pool) {
   const result = await pool.query(`
     SELECT id, environment, provider, requested_by, external_deploy_id, completion_context
     FROM deployment_runs
-    WHERE status = 'triggered'
-      AND external_deploy_id IS NOT NULL
-      AND completion_context IS NOT NULL
+    WHERE (status = 'triggered' AND external_deploy_id IS NOT NULL AND completion_context IS NOT NULL)
+       OR (status IN ('reserved', 'triggered') AND completion_context IS NULL
+           AND updated_at < NOW() - INTERVAL '2 hours')
   `);
   return result.rows;
+}
+
+// Recheck the lease after polling. A live instance may have saved the plan or
+// completed the run in the meantime. Only the winning update writes history.
+async function releaseUntrackedDeploymentRun(pool, run, phase) {
+  const reason = phase
+    ? `Provider finished (${phase}) without a saved completion plan.`
+    : "Reservation expired without a provider ID. Deployment outcome unknown.";
+  await pool.query(`
+    WITH released AS (
+      UPDATE deployment_runs
+      SET status = 'untracked', failure_message = $3, completed_at = NOW(), updated_at = NOW()
+      WHERE id = $1 AND status IN ('reserved', 'triggered')
+        AND external_deploy_id IS NOT DISTINCT FROM $2
+        AND completion_context IS NULL AND updated_at < NOW() - INTERVAL '2 hours'
+      RETURNING id, environment, provider, external_deploy_id, failure_message
+    )
+    INSERT INTO calypso_audit_events (event_type, environment, summary, metadata)
+    SELECT 'deployment_untracked', environment,
+           'Deployment run #' || id || ' released. ' || failure_message,
+           jsonb_build_object('runId', id::text, 'provider', provider,
+                              'externalDeploymentId', external_deploy_id, 'phase', $4::text)
+    FROM released
+  `, [run.id, run.external_deploy_id, reason, phase]);
 }
 
 async function markDeploymentRunTriggered(pool, runId, {
@@ -3721,6 +3734,7 @@ module.exports = {
   markSupportEmailThreadNotificationSent,
   markSupportEmailThreadResponded,
   recordEnvironmentStatusObservation,
+  releaseUntrackedDeploymentRun,
   reserveDeploymentRun,
   updatePullRequestCodexApproval,
   updateErrorTrackingRuntimeState,

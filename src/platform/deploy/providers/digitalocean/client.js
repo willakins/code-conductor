@@ -46,7 +46,7 @@ function createDigitalOceanClient({ token }) {
         }
 
         if (isFailedDeploymentPhase(deploymentState.phase)) {
-          throw buildDeploymentCompletionError(deploymentId, deploymentState.phase);
+          throw buildDeploymentCompletionError(deploymentState.id, deploymentState.phase);
         }
 
         await sleep(pollIntervalMs);
@@ -149,9 +149,10 @@ function buildDeploymentCompletionError(deploymentId, deploymentPhase) {
   const error = new Error(
     `DigitalOcean deployment ${deploymentId} finished with phase ${deploymentPhase}.`,
   );
+  error.deploymentId = deploymentId;
+  error.deploymentPhase = deploymentPhase;
   if (INTERRUPTED_DEPLOYMENT_PHASES.has(deploymentPhase)) {
     error.code = "DEPLOYMENT_INTERRUPTED";
-    error.deploymentPhase = deploymentPhase;
   }
   return error;
 }

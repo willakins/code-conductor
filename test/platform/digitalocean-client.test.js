@@ -114,7 +114,7 @@ test("waitForAppDeploymentCompletion throws on terminal failure phase", async ()
           client.waitForAppDeploymentCompletion("app-123", "dep-123", {
             pollIntervalMs: 1,
           }),
-        /finished with phase ERROR/,
+        { message: /finished with phase ERROR/, deploymentId: "dep-123", deploymentPhase: "ERROR" },
       );
     },
   );

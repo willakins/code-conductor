@@ -48,19 +48,23 @@ function createAwsCodePipelineClient(options) {
             pipelineExecutionId,
           },
         });
+        const executionId = responsePayload?.pipelineExecution?.pipelineExecutionId || pipelineExecutionId;
         const deploymentStatus = String(
           responsePayload?.pipelineExecution?.status || "UNKNOWN",
         );
         if (AWS_DEPLOY_SUCCESS_STATUSES.has(deploymentStatus)) {
           return {
-            id: pipelineExecutionId,
+            id: executionId,
             status: deploymentStatus,
           };
         }
         if (AWS_DEPLOY_FAILURE_STATUSES.has(deploymentStatus)) {
-          throw new Error(
+          const error = new Error(
             `AWS deployment ${pipelineExecutionId} finished with status ${deploymentStatus}.`,
           );
+          error.deploymentId = executionId;
+          error.deploymentPhase = deploymentStatus;
+          throw error;
         }
 
         await clientSettings.sleepFn(pollIntervalMs);

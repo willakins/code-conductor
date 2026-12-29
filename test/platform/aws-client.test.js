@@ -138,7 +138,7 @@ test("waitForPipelineDeploymentCompletion throws on failed status", async () => 
             pollIntervalMs: 1,
             timeoutMs: 50,
           }),
-        /finished with status Failed/,
+        { message: /finished with status Failed/, deploymentId: "exec-123", deploymentPhase: "Failed" },
       );
     },
   );
